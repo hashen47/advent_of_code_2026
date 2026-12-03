@@ -1,5 +1,5 @@
 use std::fs;
-use std::sync::{Mutex, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Instant;
 
@@ -109,17 +109,19 @@ fn cal_tree_square_count_with_rotations(map: &Vec<Vec<u8>>) -> u64 {
 }
 
 fn cal_tree_square_count_with_rotations_concurrent(map: Vec<Vec<u8>>) -> u64 {
-    let square_count: Arc<Mutex<u64>> = Arc::new(Mutex::new(0));
+    let mut square_count: u64 = 0;
     let map = Arc::new(map);
-    let mut handles = Vec::new();
 
+    let (tx, rx) = mpsc::channel(); 
     for row_i in 0..map.len() {
         for col_i in 0..map[0].len() {
-            let square_count_clone = Arc::clone(&square_count);
-
+            let tx1 = tx.clone();
             let map_clone = Arc::clone(&map);
-            let handle = thread::spawn(move || {
+
+            thread::spawn(move || {
+                let mut count: u64 = 0;
                 let mut offset1: usize = 1;
+
                 while row_i + offset1 < map_clone.len() && col_i + offset1 < map_clone[0].len() {
                     // rotate
                     for offset2 in 0..offset1 {
@@ -128,23 +130,25 @@ fn cal_tree_square_count_with_rotations_concurrent(map: Vec<Vec<u8>>) -> u64 {
                             && map_clone[row_i + offset1][col_i + offset1 - offset2] == TREE  // bot right
                             && map_clone[row_i + offset1 - offset2][col_i] == TREE            // bot left
                         {
-                            *square_count_clone.lock().unwrap() += 1;
+                            count += 1;
                         }
                     }
 
                     offset1 += 1;
                 }
-            });
 
-            handles.push(handle);
+                tx1.send(count).unwrap();
+            });
         }
     }
 
-    for handle in handles {
-        handle.join().unwrap();
+    drop(tx);
+
+    for c in rx {
+        square_count += c;
     }
 
-    *square_count.lock().unwrap()
+    square_count
 }
 
 #[cfg(test)]
